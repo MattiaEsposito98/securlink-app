@@ -271,7 +271,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                       ),
                       Text(
-                        utente.email,
+                        utente.username.isNotEmpty
+                            ? utente.username
+                            : utente.email,
                         style: const TextStyle(
                           fontSize: 12,
                           color: Color(0xFF64748B),

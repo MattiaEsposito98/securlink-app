@@ -84,19 +84,18 @@ class _LoginScreenState extends State<LoginScreen> {
                       TextFormField(
                         controller: _utente,
                         enabled: !_inCorso,
-                        autofillHints: const [
-                          AutofillHints.username,
-                          AutofillHints.email,
-                        ],
-                        keyboardType: TextInputType.emailAddress,
+                        // si entra con lo username, non con l'email (D-238)
+                        autofillHints: const [AutofillHints.username],
+                        keyboardType: TextInputType.text,
+                        textCapitalization: TextCapitalization.none,
                         textInputAction: TextInputAction.next,
                         autocorrect: false,
                         decoration: const InputDecoration(
-                          labelText: 'Email',
+                          labelText: 'Username',
                           prefixIcon: Icon(Icons.person_outline),
                         ),
                         validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Inserisci il nome utente'
+                            ? 'Scrivi il tuo username'
                             : null,
                       ),
                       const SizedBox(height: 14),

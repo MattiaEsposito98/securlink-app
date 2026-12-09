@@ -155,12 +155,12 @@ void main() {
 
     test('Laravel validation errors show the first message', () {
       final json = {
-        'message': 'Email o password non corretti.',
+        'message': 'Username o password non corretti.',
         'errors': {
-          'email': ['Email o password non corretti.'],
+          'email': ['Username o password non corretti.'],
         },
       };
-      expect(messaggioLoginFallito(json), 'Email o password non corretti.');
+      expect(messaggioLoginFallito(json), 'Username o password non corretti.');
     });
 
     test('other server messages are shown without HTML', () {

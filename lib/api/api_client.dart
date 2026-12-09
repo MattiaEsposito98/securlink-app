@@ -29,7 +29,7 @@ class SessioneScadutaException extends ApiException {
 
 /// Client for the Securlink 2.0 REST API (`/api/v1/preposto/*`).
 ///
-/// Login: `POST /preposto/accesso` with email and password returns a Sanctum
+/// Login: `POST /preposto/accesso` with username and password returns a Sanctum
 /// token, sent as `Authorization: Bearer`. The token does not expire by time:
 /// it stops working when the password is changed (from this app too: the
 /// response carries the new token) or when the account is blocked. In that
@@ -78,13 +78,16 @@ class SecurlinkApi {
 
   // ------------------------------------------------------------------ auth
 
-  Future<void> login(String email, String password) async {
+  /// Si entra con lo username (D-238). Lo mandiamo anche come `email` per i
+  /// server di prima, che leggevano solo quel campo.
+  Future<void> login(String username, String password) async {
     final res = await _esegui(
       () => _http.post(
         _uri('$_base/accesso'),
         headers: _headersJson(),
         body: jsonEncode({
-          'email': email.trim(),
+          'username': username.trim(),
+          'email': username.trim(),
           'password': password,
           'dispositivo': _dispositivo,
         }),

@@ -5,6 +5,7 @@ class Utente {
     required this.id,
     required this.nome,
     required this.email,
+    this.username = '',
     required this.ambiente,
     required this.maxUploadMb,
     this.crediti,
@@ -18,6 +19,7 @@ class Utente {
       id: json['id'] as int,
       nome: json['nome'] as String? ?? '',
       email: json['email'] as String? ?? '',
+      username: json['username'] as String? ?? '',
       ambiente: json['ambiente'] as String? ?? 'sandbox',
       maxUploadMb: json['max_upload_mb'] as int? ?? 10,
       crediti: crediti?['disponibili'] as int?,
@@ -33,6 +35,9 @@ class Utente {
   final int id;
   final String nome;
   final String email;
+
+  /// Con questo si entra (D-238); vuoto nei profili salvati prima.
+  final String username;
   final String ambiente;
   final int maxUploadMb;
 
@@ -56,6 +61,7 @@ class Utente {
     'id': id,
     'nome': nome,
     'email': email,
+    'username': username,
     'ambiente': ambiente,
     'max_upload_mb': maxUploadMb,
     if (crediti != null)
