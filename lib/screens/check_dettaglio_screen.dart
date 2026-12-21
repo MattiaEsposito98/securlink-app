@@ -67,6 +67,7 @@ class _CheckDettaglioScreenState extends State<CheckDettaglioScreen> {
                 Text(
                   'Inviato il ${dataBreve(r.compilatoIl)}. '
                   '${r.nonConformita > 0 ? '${r.nonConformita} non conformità.' : 'Tutto conforme.'}'
+                  '${r.frasePunteggio.isEmpty ? '' : '\n${r.frasePunteggio}'}'
                   '${r.impresa != null ? '\nImpresa verificata: ${r.impresa}' : ''}',
                   style: const TextStyle(color: Color(0xFF64748B)),
                 ),
@@ -92,7 +93,7 @@ class _CheckDettaglioScreenState extends State<CheckDettaglioScreen> {
         }
       }
       out
-        ..add(_Risposta(numero: i + 1, risposta: r))
+        ..add(_Risposta(numero: r.ordine ?? i + 1, risposta: r))
         ..add(const SizedBox(height: 14));
     }
     return out;

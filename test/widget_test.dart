@@ -176,6 +176,23 @@ void main() {
       },
     );
 
+    test('the score of a sent check reads like the server (D-285, SC3)', () {
+      CheckInviato con(Map<String, dynamic> extra) => CheckInviato.fromJson({
+        'id': 1,
+        'compilato_il': '2026-12-21T10:00:00+01:00',
+        'domande': 3,
+        'non_conformita': 1,
+        ...extra,
+      });
+      expect(
+        con({'punteggio': 40, 'superato': false}).frasePunteggio,
+        'Punteggio 40%, non superato.',
+      );
+      expect(con({'punteggio': 90}).frasePunteggio, 'Punteggio 90%.');
+      expect(con({'superato': true}).frasePunteggio, 'Superato.');
+      expect(con({}).frasePunteggio, '');
+    });
+
     test('the code of a form is a fresh random UUID v4 (D-283)', () {
       final a = nuovaChiaveInvio();
       final b = nuovaChiaveInvio();

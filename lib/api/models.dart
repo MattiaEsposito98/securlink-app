@@ -596,6 +596,8 @@ class CheckInviato {
     required this.domande,
     required this.nonConformita,
     this.impresa,
+    this.punteggio,
+    this.superato,
   });
 
   factory CheckInviato.fromJson(Map<String, dynamic> json) => CheckInviato(
@@ -607,6 +609,8 @@ class CheckInviato {
     domande: json['domande'] as int? ?? 0,
     nonConformita: json['non_conformita'] as int? ?? 0,
     impresa: json['impresa'] as String?,
+    punteggio: json['punteggio'] as int?,
+    superato: json['superato'] as bool?,
   );
 
   final int id;
@@ -618,10 +622,27 @@ class CheckInviato {
 
   /// The verified company, if one was chosen (D-268).
   final String? impresa;
+
+  /// The score (0-100) and the verdict against the template's threshold or
+  /// critical questions (D-285, SC3); null when the template has none.
+  final int? punteggio;
+  final bool? superato;
+
+  /// «Punteggio 85%, superato.» or '' (the same words as the server).
+  String get frasePunteggio {
+    final pezzi = [
+      if (punteggio != null) 'Punteggio $punteggio%',
+      if (superato != null) superato! ? 'superato' : 'non superato',
+    ].join(', ');
+    return pezzi.isEmpty
+        ? ''
+        : '${pezzi[0].toUpperCase()}${pezzi.substring(1)}.';
+  }
 }
 
 class RispostaInviata {
   RispostaInviata({
+    this.ordine,
     this.sezione,
     required this.domanda,
     required this.tipo,
@@ -633,6 +654,7 @@ class RispostaInviata {
 
   factory RispostaInviata.fromJson(Map<String, dynamic> json) =>
       RispostaInviata(
+        ordine: json['ordine'] as int?,
         sezione: json['sezione'] as String?,
         domanda: json['domanda'] as String? ?? '',
         tipo: json['tipo'] as String? ?? 'scelta',
@@ -645,6 +667,9 @@ class RispostaInviata {
         ],
       );
 
+  /// The number of the question in the template (D-285, SC2: it can skip,
+  /// like 1, 3, 4, when some questions did not show up).
+  final int? ordine;
   final String? sezione;
   final String domanda;
   final String tipo;
