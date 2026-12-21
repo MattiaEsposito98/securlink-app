@@ -101,6 +101,13 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
       .where((r) => r.risposta.isNotEmpty || r.foto.isNotEmpty)
       .length;
 
+  /// Conditional questions (D-285, SC2): the ones shown with the answers
+  /// given so far. Answers of a question that disappears stay here (it gets
+  /// them back if it reappears) but are not sent.
+  Set<String> _viste(ModuloCheck modulo) => modulo.visibili({
+    for (final e in _risposte.entries) e.key: e.value.risposta,
+  });
+
   Future<void> _aggiungiFoto(DomandaCheck d, ModuloCheck modulo) async {
     final r = _di(d);
     if (r.foto.length >= modulo.fotoPerDomanda) return;
@@ -137,7 +144,10 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
     try {
       final esito = await SessioneScope.read(context).api.inviaCheck(
         modulo: modulo,
-        risposte: _risposte,
+        risposte: {
+          for (final e in _risposte.entries)
+            if (_viste(modulo).contains(e.key)) e.key: e.value,
+        },
         chiaveInvio: _chiaveInvio,
         aziendaId: modulo.imprese.any((i) => i.id == _impresa)
             ? _impresa
@@ -220,7 +230,15 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
   }
 
   Widget _form(ModuloCheck modulo) {
-    var numero = 0;
+    final viste = _viste(modulo);
+    // the number of a question is its place in the template (the server's
+    // errors use it), also when some questions are hidden
+    final numeri = <String, int>{};
+    for (final s in modulo.sezioni) {
+      for (final d in s.domande) {
+        numeri[d.chiave] = numeri.length + 1;
+      }
+    }
     // A column in a scroll view, not a ListView: a ListView rebuilds the
     // questions that scroll off screen, and what was typed in them (or the
     // strokes of a signature) would vanish from sight. A check has at most
@@ -268,17 +286,19 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
             ),
             const SizedBox(height: 12),
           ],
-          for (final s in modulo.sezioni) ...[
-            if (s.titolo != null) ...[
-              const SizedBox(height: 8),
-              Text(s.titolo!, style: Theme.of(context).textTheme.titleLarge),
-              const Divider(thickness: 2, color: Color(0xFF0F172A)),
+          for (final s in modulo.sezioni)
+            if (s.domande.any((d) => viste.contains(d.chiave))) ...[
+              if (s.titolo != null) ...[
+                const SizedBox(height: 8),
+                Text(s.titolo!, style: Theme.of(context).textTheme.titleLarge),
+                const Divider(thickness: 2, color: Color(0xFF0F172A)),
+              ],
+              for (final d in s.domande)
+                if (viste.contains(d.chiave)) ...[
+                  _domanda(d, numeri[d.chiave]!, modulo),
+                  const SizedBox(height: 18),
+                ],
             ],
-            for (final d in s.domande) ...[
-              _domanda(d, ++numero, modulo),
-              const SizedBox(height: 18),
-            ],
-          ],
         ],
       ),
     );
@@ -505,7 +525,8 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
             children: [
               Expanded(
                 child: Text(
-                  '$_date di ${modulo.totaleDomande} risposte'
+                  '${_risposte.entries.where((e) => _viste(modulo).contains(e.key) && (e.value.risposta.isNotEmpty || e.value.foto.isNotEmpty)).length} '
+                  'di ${_viste(modulo).length} risposte'
                   '${_lat != null ? ', posizione rilevata' : ''}',
                   style: const TextStyle(color: Color(0xFF64748B)),
                 ),

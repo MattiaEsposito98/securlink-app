@@ -49,55 +49,130 @@ void main() {
       expect(modulo.sezioni.first.domande.last.righe, 3);
     });
 
+    test('the form of the HSE templates: seriousness, companies, team (D-268, D-271)', () {
+      final modulo = ModuloCheck.fromJson({
+        'pianificazione_id': 3,
+        'versione_id': 9,
+        'impronta': 'f' * 40,
+        'struttura': {
+          'sezioni': [
+            {
+              'domande': [
+                {
+                  'chiave': 'd_itp',
+                  'testo': 'DURC regolare?',
+                  'tipo': 'scelta',
+                  'opzioni': [
+                    {'testo': 'Conforme', 'non_conforme': false},
+                    {
+                      'testo': 'NC bloccante',
+                      'non_conforme': true,
+                      'gravita': 'C',
+                    },
+                  ],
+                  'foto': 'se_nc',
+                  'certifica': true,
+                },
+                {'chiave': 'd_firma', 'testo': 'Firma', 'tipo': 'firma'},
+              ],
+            },
+          ],
+        },
+        'imprese': [
+          {'id': 31, 'nome': 'Edil Demo S.r.l.'},
+        ],
+        'squadra': [
+          {'id': 5, 'nome': 'Bianchi Luca', 'impresa': 'Edil Demo S.r.l.'},
+          {'id': 6, 'nome': 'Verdi Anna', 'impresa': null},
+        ],
+      });
+      final d = modulo.sezioni.single.domande.first;
+      expect(modulo.impronta, 'f' * 40);
+      expect(d.opzioni.last.gravita, 'C');
+      expect(d.opzioni.first.gravita, isNull);
+      expect(d.certifica, isTrue);
+      expect(modulo.sezioni.single.domande.last.tipo, 'firma');
+      expect(modulo.imprese.single.id, 31);
+      // the company in brackets, as the web page writes it (D-277)
+      expect(modulo.squadra.first.riga, 'Bianchi Luca (Edil Demo S.r.l.)');
+      expect(modulo.squadra.last.riga, 'Verdi Anna');
+    });
+
     test(
-      'the form of the HSE templates: seriousness, companies, team (D-268, D-271)',
+      'conditional questions and sections, also in a chain (D-285, SC2)',
       () {
         final modulo = ModuloCheck.fromJson({
-          'pianificazione_id': 3,
-          'versione_id': 9,
-          'impronta': 'f' * 40,
+          'pianificazione_id': 1,
+          'versione_id': 1,
           'struttura': {
             'sezioni': [
               {
                 'domande': [
                   {
-                    'chiave': 'd_itp',
-                    'testo': 'DURC regolare?',
+                    'chiave': 'd_ponteggi',
+                    'testo': 'Ponteggi?',
                     'tipo': 'scelta',
                     'opzioni': [
-                      {'testo': 'Conforme', 'non_conforme': false},
-                      {
-                        'testo': 'NC bloccante',
-                        'non_conforme': true,
-                        'gravita': 'C',
-                      },
+                      {'testo': 'Sì', 'non_conforme': false},
+                      {'testo': 'No', 'non_conforme': false},
                     ],
-                    'foto': 'se_nc',
-                    'certifica': true,
                   },
-                  {'chiave': 'd_firma', 'testo': 'Firma', 'tipo': 'firma'},
+                  {
+                    'chiave': 'd_perche',
+                    'testo': 'Perché no?',
+                    'tipo': 'testo',
+                    'mostra_se': {
+                      'chiave': 'd_ponteggi',
+                      'risposte': ['No'],
+                    },
+                  },
+                ],
+              },
+              {
+                'titolo': 'Ponteggi',
+                'mostra_se': {
+                  'chiave': 'd_ponteggi',
+                  'risposte': ['Sì'],
+                },
+                'domande': [
+                  {
+                    'chiave': 'd_ancorato',
+                    'testo': 'Ancorato?',
+                    'tipo': 'scelta',
+                    'opzioni': [
+                      {'testo': 'Sì', 'non_conforme': false},
+                      {'testo': 'No', 'non_conforme': true},
+                    ],
+                  },
+                  {
+                    'chiave': 'd_dove',
+                    'testo': 'Dove?',
+                    'tipo': 'testo',
+                    'mostra_se': {
+                      'chiave': 'd_ancorato',
+                      'risposte': ['No'],
+                    },
+                  },
                 ],
               },
             ],
           },
-          'imprese': [
-            {'id': 31, 'nome': 'Edil Demo S.r.l.'},
-          ],
-          'squadra': [
-            {'id': 5, 'nome': 'Bianchi Luca', 'impresa': 'Edil Demo S.r.l.'},
-            {'id': 6, 'nome': 'Verdi Anna', 'impresa': null},
-          ],
         });
-        final d = modulo.sezioni.single.domande.first;
-        expect(modulo.impronta, 'f' * 40);
-        expect(d.opzioni.last.gravita, 'C');
-        expect(d.opzioni.first.gravita, isNull);
-        expect(d.certifica, isTrue);
-        expect(modulo.sezioni.single.domande.last.tipo, 'firma');
-        expect(modulo.imprese.single.id, 31);
-        // the company in brackets, as the web page writes it (D-277)
-        expect(modulo.squadra.first.riga, 'Bianchi Luca (Edil Demo S.r.l.)');
-        expect(modulo.squadra.last.riga, 'Verdi Anna');
+        expect(modulo.visibili({}), {'d_ponteggi'});
+        expect(modulo.visibili({'d_ponteggi': 'No'}), {
+          'd_ponteggi',
+          'd_perche',
+        });
+        expect(modulo.visibili({'d_ponteggi': 'Sì', 'd_ancorato': 'No'}), {
+          'd_ponteggi',
+          'd_ancorato',
+          'd_dove',
+        });
+        // the section is hidden: its «No» does not show «Dove?»
+        expect(modulo.visibili({'d_ponteggi': 'No', 'd_ancorato': 'No'}), {
+          'd_ponteggi',
+          'd_perche',
+        });
       },
     );
 

@@ -105,54 +105,51 @@ void main() {
     expect(corpo, contains('risposte[d_abc][risposta]'));
   });
 
-  test(
-    'fingerprint, verified company and signature go with the check (D-268, D-269, D-283)',
-    () async {
-      late String corpo;
-      final client = MockClient((req) async {
-        corpo = latin1.decode(req.bodyBytes);
-        return http.Response(
-          jsonEncode({
-            'message': 'Check inviato: tutto conforme.',
-            'avvisi': ['Una foto di «Scavo» non è stata certificata.'],
-          }),
-          201,
-          headers: {'content-type': 'application/json'},
-        );
-      });
-      final firma = File('${Directory.systemTemp.path}/firma-prova.png')
-        ..writeAsBytesSync([1, 2, 3]);
-      final conImpronta = ModuloCheck.fromJson({
-        'pianificazione_id': 2,
-        'versione_id': 7,
-        'impronta': 'a' * 40,
-        'struttura': {'sezioni': []},
-        'imprese': [
-          {'id': 31, 'nome': 'Edil Demo S.r.l.'},
-        ],
-      });
-      final esito = await (await api(client)).inviaCheck(
-        modulo: conImpronta,
-        chiaveInvio: 'c',
-        aziendaId: 31,
-        risposte: {
-          'd_firma': RispostaDaInviare(risposta: 'Mario Rossi', foto: [firma]),
-          'd_presenti': RispostaDaInviare(
-            risposta: 'Bianchi Luca (Edil Demo S.r.l.)\nVerdi Anna (Ospite)',
-          ),
-          'd_ore': RispostaDaInviare(risposta: '1,5'),
-        },
+  test('fingerprint, verified company and signature go with the check (D-268, D-269, D-283)', () async {
+    late String corpo;
+    final client = MockClient((req) async {
+      corpo = latin1.decode(req.bodyBytes);
+      return http.Response(
+        jsonEncode({
+          'message': 'Check inviato: tutto conforme.',
+          'avvisi': ['Una foto di «Scavo» non è stata certificata.'],
+        }),
+        201,
+        headers: {'content-type': 'application/json'},
       );
-      expect(corpo, contains('name="impronta"'));
-      expect(corpo, contains('a' * 40));
-      expect(corpo, contains('name="azienda_id"'));
-      expect(corpo, contains('name="risposte[d_firma][risposta]"'));
-      expect(corpo, contains('name="foto[d_firma][]"'));
-      expect(corpo, contains('Verdi Anna (Ospite)'));
-      expect(corpo, contains('name="risposte[d_ore][risposta]"'));
-      expect(esito.avvisi.single, contains('non è stata certificata'));
-    },
-  );
+    });
+    final firma = File('${Directory.systemTemp.path}/firma-prova.png')
+      ..writeAsBytesSync([1, 2, 3]);
+    final conImpronta = ModuloCheck.fromJson({
+      'pianificazione_id': 2,
+      'versione_id': 7,
+      'impronta': 'a' * 40,
+      'struttura': {'sezioni': []},
+      'imprese': [
+        {'id': 31, 'nome': 'Edil Demo S.r.l.'},
+      ],
+    });
+    final esito = await (await api(client)).inviaCheck(
+      modulo: conImpronta,
+      chiaveInvio: 'c',
+      aziendaId: 31,
+      risposte: {
+        'd_firma': RispostaDaInviare(risposta: 'Mario Rossi', foto: [firma]),
+        'd_presenti': RispostaDaInviare(
+          risposta: 'Bianchi Luca (Edil Demo S.r.l.)\nVerdi Anna (Ospite)',
+        ),
+        'd_ore': RispostaDaInviare(risposta: '1,5'),
+      },
+    );
+    expect(corpo, contains('name="impronta"'));
+    expect(corpo, contains('a' * 40));
+    expect(corpo, contains('name="azienda_id"'));
+    expect(corpo, contains('name="risposte[d_firma][risposta]"'));
+    expect(corpo, contains('name="foto[d_firma][]"'));
+    expect(corpo, contains('Verdi Anna (Ospite)'));
+    expect(corpo, contains('name="risposte[d_ore][risposta]"'));
+    expect(esito.avvisi.single, contains('non è stata certificata'));
+  });
 
   test('every validation message reaches the screen', () async {
     final client = MockClient(
@@ -174,11 +171,8 @@ void main() {
       ),
     );
     try {
-      await (await api(client)).inviaCheck(
-        modulo: modulo,
-        chiaveInvio: 'c',
-        risposte: {},
-      );
+      await (await api(client))
+          .inviaCheck(modulo: modulo, chiaveInvio: 'c', risposte: {});
       fail('it had to be refused');
     } on ApiException catch (e) {
       expect(e.message, 'Domanda 1: risposta non conforme, scrivi una nota.');

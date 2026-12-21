@@ -361,6 +361,25 @@ class OpzioneCheck {
   final String? gravita;
 }
 
+/// Conditional questions (D-285, SC2): shown only if the question `chiave`
+/// (a choice, earlier in the template) got one of these answers.
+class Condizione {
+  Condizione({required this.chiave, required this.risposte});
+
+  static Condizione? fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return null;
+    final chiave = json['chiave'];
+    if (chiave is! String) return null;
+    return Condizione(
+      chiave: chiave,
+      risposte: [for (final r in json['risposte'] as List? ?? const []) '$r'],
+    );
+  }
+
+  final String chiave;
+  final List<String> risposte;
+}
+
 /// A question of a check template: `scelta`, `testo`, `foto`, `firma` (D-269),
 /// `presenze` (D-271) or `ore` (D-272).
 class DomandaCheck {
@@ -375,6 +394,7 @@ class DomandaCheck {
     this.foto = 'no',
     this.righe = 1,
     this.certifica = false,
+    this.mostraSe,
   });
 
   factory DomandaCheck.fromJson(Map<String, dynamic> json) => DomandaCheck(
@@ -391,6 +411,7 @@ class DomandaCheck {
     foto: json['foto'] as String? ?? 'no',
     righe: json['righe'] as int? ?? 1,
     certifica: json['certifica'] as bool? ?? false,
+    mostraSe: Condizione.fromJson(json['mostra_se']),
   );
 
   final String chiave;
@@ -409,6 +430,9 @@ class DomandaCheck {
   /// when the family has it: the position of the phone is needed.
   final bool certifica;
 
+  /// Shown only with certain answers to an earlier question (D-285, SC2).
+  final Condizione? mostraSe;
+
   /// Is the note / photo needed given the chosen answer?
   /// Returns `no`, `facoltativa` or `obbligatoria`.
   static String serve(String regola, bool nonConforme) {
@@ -421,7 +445,7 @@ class DomandaCheck {
 }
 
 class SezioneCheck {
-  SezioneCheck({this.titolo, required this.domande});
+  SezioneCheck({this.titolo, required this.domande, this.mostraSe});
 
   factory SezioneCheck.fromJson(Map<String, dynamic> json) => SezioneCheck(
     titolo: json['titolo'] as String?,
@@ -429,10 +453,14 @@ class SezioneCheck {
       for (final d in json['domande'] as List? ?? const [])
         DomandaCheck.fromJson(d as Map<String, dynamic>),
     ],
+    mostraSe: Condizione.fromJson(json['mostra_se']),
   );
 
   final String? titolo;
   final List<DomandaCheck> domande;
+
+  /// The whole section is shown only with certain answers (D-285, SC2).
+  final Condizione? mostraSe;
 }
 
 /// The form to fill: `GET /preposto/check/{id}`.
@@ -497,6 +525,26 @@ class ModuloCheck {
   final List<PresenteCheck> squadra;
 
   int get totaleDomande => sezioni.fold(0, (n, s) => n + s.domande.length);
+
+  /// The questions shown, given the chosen answers (key → answer text): the
+  /// same rule as `StrutturaModello::visibili` on the server and the web page.
+  /// A question is shown if its section is and its condition holds; a
+  /// condition holds if the question it looks at is shown and has one of
+  /// those answers, so a chain stops where a question disappears.
+  Set<String> visibili(Map<String, String> risposte) {
+    final viste = <String>{};
+    bool vera(Condizione? c) =>
+        c == null ||
+        (viste.contains(c.chiave) &&
+            c.risposte.contains((risposte[c.chiave] ?? '').trim()));
+    for (final s in sezioni) {
+      final sezione = vera(s.mostraSe);
+      for (final d in s.domande) {
+        if (sezione && vera(d.mostraSe)) viste.add(d.chiave);
+      }
+    }
+    return viste;
+  }
 }
 
 class ImpresaCheck {
