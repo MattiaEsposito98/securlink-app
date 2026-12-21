@@ -66,7 +66,8 @@ class _CheckDettaglioScreenState extends State<CheckDettaglioScreen> {
                 Text(r.sede, style: Theme.of(context).textTheme.titleLarge),
                 Text(
                   'Inviato il ${dataBreve(r.compilatoIl)}. '
-                  '${r.nonConformita > 0 ? '${r.nonConformita} non conformità.' : 'Tutto conforme.'}',
+                  '${r.nonConformita > 0 ? '${r.nonConformita} non conformità.' : 'Tutto conforme.'}'
+                  '${r.impresa != null ? '\nImpresa verificata: ${r.impresa}' : ''}',
                   style: const TextStyle(color: Color(0xFF64748B)),
                 ),
                 const SizedBox(height: 14),
@@ -127,6 +128,10 @@ class _Risposta extends StatelessWidget {
                   ? 'nessuna risposta'
                   : r.nonConforme
                   ? '${r.risposta} (non conforme)'
+                  : r.tipo == 'firma'
+                  ? 'Firmato da ${r.risposta}'
+                  : r.tipo == 'ore'
+                  ? '${r.risposta!.replaceAll('.', ',')} ore'
                   : r.risposta!,
               style: TextStyle(
                 fontWeight: FontWeight.w700,
@@ -143,7 +148,10 @@ class _Risposta extends StatelessWidget {
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: [for (final id in r.foto) _Foto(id: id)],
+              children: [
+                for (final id in r.foto)
+                  _Foto(id: id, firma: r.tipo == 'firma'),
+              ],
             ),
           ],
         ],
@@ -153,9 +161,12 @@ class _Risposta extends StatelessWidget {
 }
 
 class _Foto extends StatefulWidget {
-  const _Foto({required this.id});
+  const _Foto({required this.id, this.firma = false});
 
   final int id;
+
+  /// A signature (D-269): shown whole and wide, not cropped to a square.
+  final bool firma;
 
   @override
   State<_Foto> createState() => _FotoState();
@@ -190,10 +201,13 @@ class _FotoState extends State<_Foto> {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(6),
             child: SizedBox(
-              width: 80,
+              width: widget.firma ? 240 : 80,
               height: 80,
               child: file != null
-                  ? Image.file(file, fit: BoxFit.cover)
+                  ? Image.file(
+                      file,
+                      fit: widget.firma ? BoxFit.contain : BoxFit.cover,
+                    )
                   : Container(
                       color: const Color(0xFFE2E8F0),
                       child: snap.hasError

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
-/// Address of the Securlink 2.0 server. For tests on the dev server:
-/// `flutter run --dart-define=SECURLINK_URL=http://192.168.1.50:5174`
+/// Address of the Securlink 2.0 server: production is securlink.it (D-216;
+/// securlink.securlav.it is still the old WordPress Securlink). For tests on
+/// the dev server: `flutter run --dart-define=SECURLINK_URL=http://localhost:5174`
+/// with the SSH tunnel, or `…=http://192.168.1.50:5174` on the office LAN.
 const String kBaseUrl = String.fromEnvironment(
   'SECURLINK_URL',
-  defaultValue: 'https://securlink.securlav.it',
+  defaultValue: 'https://securlink.it',
 );
 const String kAppVersion = '1.0.0';
 

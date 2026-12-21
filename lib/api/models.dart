@@ -345,20 +345,24 @@ class CheckDelGiorno {
   bool get daFare => stato == 'da_fare' && !inPausa;
 }
 
-/// A possible answer of a choice question; `nonConforme` marks the problem.
+/// A possible answer of a choice question; `nonConforme` marks the problem,
+/// `gravita` (A…D, D-268) how serious it is, when the template says it.
 class OpzioneCheck {
-  OpzioneCheck({required this.testo, required this.nonConforme});
+  OpzioneCheck({required this.testo, required this.nonConforme, this.gravita});
 
   factory OpzioneCheck.fromJson(Map<String, dynamic> json) => OpzioneCheck(
     testo: json['testo'] as String? ?? '',
     nonConforme: json['non_conforme'] as bool? ?? false,
+    gravita: json['gravita'] as String?,
   );
 
   final String testo;
   final bool nonConforme;
+  final String? gravita;
 }
 
-/// A question of a check template (`scelta`, `testo` or `foto`).
+/// A question of a check template: `scelta`, `testo`, `foto`, `firma` (D-269),
+/// `presenze` (D-271) or `ore` (D-272).
 class DomandaCheck {
   DomandaCheck({
     required this.chiave,
@@ -370,6 +374,7 @@ class DomandaCheck {
     this.nota = 'no',
     this.foto = 'no',
     this.righe = 1,
+    this.certifica = false,
   });
 
   factory DomandaCheck.fromJson(Map<String, dynamic> json) => DomandaCheck(
@@ -385,6 +390,7 @@ class DomandaCheck {
     nota: json['nota'] as String? ?? 'no',
     foto: json['foto'] as String? ?? 'no',
     righe: json['righe'] as int? ?? 1,
+    certifica: json['certifica'] as bool? ?? false,
   );
 
   final String chiave;
@@ -398,6 +404,10 @@ class DomandaCheck {
   final String nota;
   final String foto;
   final int righe;
+
+  /// The photos of this question are certified with SecurEvidence (D-281),
+  /// when the family has it: the position of the phone is needed.
+  final bool certifica;
 
   /// Is the note / photo needed given the chosen answer?
   /// Returns `no`, `facoltativa` or `obbligatoria`.
@@ -432,9 +442,12 @@ class ModuloCheck {
     required this.sede,
     required this.modello,
     required this.versioneId,
+    this.impronta,
     required this.sezioni,
     required this.fotoMb,
     required this.fotoPerDomanda,
+    this.imprese = const [],
+    this.squadra = const [],
   });
 
   factory ModuloCheck.fromJson(Map<String, dynamic> json) {
@@ -446,12 +459,21 @@ class ModuloCheck {
       modello:
           (json['modello'] as Map<String, dynamic>?)?['nome'] as String? ?? '',
       versioneId: json['versione_id'] as int? ?? 0,
+      impronta: json['impronta'] as String?,
       sezioni: [
         for (final s in struttura['sezioni'] as List? ?? const [])
           SezioneCheck.fromJson(s as Map<String, dynamic>),
       ],
       fotoMb: limiti['foto_mb'] as int? ?? 10,
       fotoPerDomanda: limiti['foto_per_domanda'] as int? ?? 5,
+      imprese: [
+        for (final i in json['imprese'] as List? ?? const [])
+          ImpresaCheck.fromJson(i as Map<String, dynamic>),
+      ],
+      squadra: [
+        for (final l in json['squadra'] as List? ?? const [])
+          PresenteCheck.fromJson(l as Map<String, dynamic>),
+      ],
     );
   }
 
@@ -459,11 +481,61 @@ class ModuloCheck {
   final String sede;
   final String modello;
   final int versioneId;
+
+  /// The fingerprint of the questions (D-283): sent back with the check, so
+  /// the server notices a template changed while the preposto was filling it.
+  final String? impronta;
   final List<SezioneCheck> sezioni;
   final int fotoMb;
   final int fotoPerDomanda;
 
+  /// The companies that can be marked as «verified» (D-268): the owner of the
+  /// site, the participants and those of today's team. Optional.
+  final List<ImpresaCheck> imprese;
+
+  /// Today's team of the site, for the attendance register (D-271).
+  final List<PresenteCheck> squadra;
+
   int get totaleDomande => sezioni.fold(0, (n, s) => n + s.domande.length);
+}
+
+class ImpresaCheck {
+  ImpresaCheck({required this.id, required this.nome});
+
+  factory ImpresaCheck.fromJson(Map<String, dynamic> json) =>
+      ImpresaCheck(id: json['id'] as int, nome: json['nome'] as String? ?? '');
+
+  final int id;
+  final String nome;
+}
+
+/// A worker of today's team. In the attendance answer the name carries the
+/// company in brackets, so the training hours go to it (D-277).
+class PresenteCheck {
+  PresenteCheck({required this.id, required this.nome, this.impresa});
+
+  factory PresenteCheck.fromJson(Map<String, dynamic> json) => PresenteCheck(
+    id: json['id'] as int,
+    nome: json['nome'] as String? ?? '',
+    impresa: json['impresa'] as String?,
+  );
+
+  final int id;
+  final String nome;
+  final String? impresa;
+
+  /// The line of the attendance answer, the same the web page writes.
+  String get riga =>
+      impresa == null || impresa!.isEmpty ? nome : '$nome ($impresa)';
+}
+
+/// What the server says after a check is sent: the message and the photos it
+/// could not certify (D-281; the check is saved anyway).
+class EsitoInvioCheck {
+  EsitoInvioCheck({required this.messaggio, this.avvisi = const []});
+
+  final String messaggio;
+  final List<String> avvisi;
 }
 
 /// A sent check in the history: `GET /preposto/check/storico`.
@@ -475,6 +547,7 @@ class CheckInviato {
     required this.modello,
     required this.domande,
     required this.nonConformita,
+    this.impresa,
   });
 
   factory CheckInviato.fromJson(Map<String, dynamic> json) => CheckInviato(
@@ -485,6 +558,7 @@ class CheckInviato {
         (json['modello'] as Map<String, dynamic>?)?['nome'] as String? ?? '',
     domande: json['domande'] as int? ?? 0,
     nonConformita: json['non_conformita'] as int? ?? 0,
+    impresa: json['impresa'] as String?,
   );
 
   final int id;
@@ -493,6 +567,9 @@ class CheckInviato {
   final String modello;
   final int domande;
   final int nonConformita;
+
+  /// The verified company, if one was chosen (D-268).
+  final String? impresa;
 }
 
 class RispostaInviata {

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:securlink/api/api_client.dart';
 import 'package:securlink/api/models.dart';
 import 'package:securlink/config.dart';
+import 'package:securlink/screens/check_widgets.dart';
 import 'package:securlink/utils.dart';
 
 void main() {
@@ -46,6 +47,80 @@ void main() {
       final d = modulo.sezioni.first.domande.first;
       expect(d.opzioni.map((o) => o.nonConforme), [false, true]);
       expect(modulo.sezioni.first.domande.last.righe, 3);
+    });
+
+    test(
+      'the form of the HSE templates: seriousness, companies, team (D-268, D-271)',
+      () {
+        final modulo = ModuloCheck.fromJson({
+          'pianificazione_id': 3,
+          'versione_id': 9,
+          'impronta': 'f' * 40,
+          'struttura': {
+            'sezioni': [
+              {
+                'domande': [
+                  {
+                    'chiave': 'd_itp',
+                    'testo': 'DURC regolare?',
+                    'tipo': 'scelta',
+                    'opzioni': [
+                      {'testo': 'Conforme', 'non_conforme': false},
+                      {
+                        'testo': 'NC bloccante',
+                        'non_conforme': true,
+                        'gravita': 'C',
+                      },
+                    ],
+                    'foto': 'se_nc',
+                    'certifica': true,
+                  },
+                  {'chiave': 'd_firma', 'testo': 'Firma', 'tipo': 'firma'},
+                ],
+              },
+            ],
+          },
+          'imprese': [
+            {'id': 31, 'nome': 'Edil Demo S.r.l.'},
+          ],
+          'squadra': [
+            {'id': 5, 'nome': 'Bianchi Luca', 'impresa': 'Edil Demo S.r.l.'},
+            {'id': 6, 'nome': 'Verdi Anna', 'impresa': null},
+          ],
+        });
+        final d = modulo.sezioni.single.domande.first;
+        expect(modulo.impronta, 'f' * 40);
+        expect(d.opzioni.last.gravita, 'C');
+        expect(d.opzioni.first.gravita, isNull);
+        expect(d.certifica, isTrue);
+        expect(modulo.sezioni.single.domande.last.tipo, 'firma');
+        expect(modulo.imprese.single.id, 31);
+        // the company in brackets, as the web page writes it (D-277)
+        expect(modulo.squadra.first.riga, 'Bianchi Luca (Edil Demo S.r.l.)');
+        expect(modulo.squadra.last.riga, 'Verdi Anna');
+      },
+    );
+
+    test('the code of a form is a fresh random UUID v4 (D-283)', () {
+      final a = nuovaChiaveInvio();
+      final b = nuovaChiaveInvio();
+      expect(
+        RegExp(
+          r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+        ).hasMatch(a),
+        isTrue,
+      );
+      expect(a, isNot(b));
+    });
+
+    test('attendance lines without a company are pointed out (D-277)', () {
+      expect(
+        PresenzeCheck.senzaImpresa(
+          'Rossi Mario (Edil S.r.l.)\nBianchi, Edil\nVerdi - Edil\nNeri',
+        ),
+        1,
+      );
+      expect(PresenzeCheck.senzaImpresa('\n  \n'), 0);
     });
 
     test(

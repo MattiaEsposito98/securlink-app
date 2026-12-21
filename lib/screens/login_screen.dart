@@ -147,7 +147,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        'Usa le stesse credenziali del sito securlink.securlav.it',
+                        'Usa le stesse credenziali del sito securlink.it',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: const Color(0xFF94A3B8),

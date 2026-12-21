@@ -310,9 +310,15 @@ class SecurlinkApi {
 
   /// Sends a filled check (multipart, like the certification). The position
   /// is optional: if the phone cannot give it the check goes without.
-  Future<String> inviaCheck({
+  /// `chiaveInvio` is one code per opened form (D-283): sent again after a
+  /// dropped connection or a double tap, the server returns the check it
+  /// already saved instead of making a second one. The template fingerprint
+  /// goes too, so a template changed meanwhile is noticed.
+  Future<EsitoInvioCheck> inviaCheck({
     required ModuloCheck modulo,
     required Map<String, RispostaDaInviare> risposte,
+    required String chiaveInvio,
+    int? aziendaId,
     double? lat,
     double? lon,
     double? accuratezza,
@@ -324,7 +330,10 @@ class SecurlinkApi {
               _uri('$_base/check/${modulo.pianificazioneId}'),
             )
             ..headers.addAll(headers)
-            ..fields['versione_id'] = '${modulo.versioneId}';
+            ..fields['versione_id'] = '${modulo.versioneId}'
+            ..fields['chiave_invio'] = chiaveInvio;
+      if (modulo.impronta != null) req.fields['impronta'] = modulo.impronta!;
+      if (aziendaId != null) req.fields['azienda_id'] = '$aziendaId';
       if (lat != null && lon != null) {
         req.fields['gps_lat'] = '$lat';
         req.fields['gps_lon'] = '$lon';
@@ -346,7 +355,10 @@ class SecurlinkApi {
       return http.Response.fromStream(await _http.send(req));
     }, timeout: _timeoutLungo);
     final json = _jsonOk(res);
-    return json['message'] as String? ?? 'Check inviato.';
+    return EsitoInvioCheck(
+      messaggio: json['message'] as String? ?? 'Check inviato.',
+      avvisi: [for (final a in json['avvisi'] as List? ?? const []) '$a'],
+    );
   }
 
   Future<List<CheckInviato>> storicoCheck() async {

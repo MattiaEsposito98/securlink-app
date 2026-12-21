@@ -52,7 +52,7 @@ class _CheckTabState extends State<CheckTab> {
   }
 
   Future<void> _compila(CheckDelGiorno c) async {
-    final inviato = await Navigator.of(context).push<bool>(
+    final esito = await Navigator.of(context).push<EsitoInvioCheck>(
       MaterialPageRoute(
         builder: (_) => CompilaCheckScreen(
           pianificazioneId: c.pianificazioneId,
@@ -60,10 +60,18 @@ class _CheckTabState extends State<CheckTab> {
         ),
       ),
     );
-    if (inviato == true && mounted) {
+    if (esito != null && mounted) {
+      // the photos SecurEvidence could not certify (D-281): the check is
+      // saved anyway, the preposto reads why
+      final testo = [esito.messaggio, ...esito.avvisi].join('\n');
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('Check inviato.')));
+        ..showSnackBar(
+          SnackBar(
+            content: Text(testo),
+            duration: Duration(seconds: esito.avvisi.isEmpty ? 4 : 10),
+          ),
+        );
       _carica();
     }
   }
@@ -160,7 +168,8 @@ class _SchedaCheck extends StatelessWidget {
     }
     return switch (check.frequenza) {
       'settimanale' => 'Da fare questa settimana.',
-      'mensile' => 'Da fare questo mese.',
+      // the plan by dates (D-271): due in the month of the chosen date
+      'mensile' || 'date' => 'Da fare questo mese.',
       _ => 'Da fare oggi.',
     };
   }

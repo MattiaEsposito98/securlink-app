@@ -9,10 +9,12 @@ import '../config.dart';
 import '../sessione.dart';
 import '../utils.dart';
 import '../widgets.dart';
+import 'check_widgets.dart';
 
-/// Fills a SecurGest check (D-204): big answers to tap, the non-conformity in
-/// red, a note and photos that appear when the template asks for them, the
-/// position if the phone gives it (optional). The server checks everything again.
+/// Fills a SecurCheck check (D-204): big answers to tap, the non-conformity in
+/// red with its seriousness, a note and photos that appear when the template
+/// asks for them, signatures, attendance and hours, the verified company and
+/// the position if the phone gives it (optional). The server checks again.
 class CompilaCheckScreen extends StatefulWidget {
   const CompilaCheckScreen({
     super.key,
@@ -30,7 +32,14 @@ class CompilaCheckScreen extends StatefulWidget {
 class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
   final _scroll = ScrollController();
   final _risposte = <String, RispostaDaInviare>{};
+
+  /// One code for this form (D-283), the same at every attempt.
+  final _chiaveInvio = nuovaChiaveInvio();
   ModuloCheck? _modulo;
+  int? _impresa;
+
+  /// A finger is on a signature pad: the form stops scrolling meanwhile.
+  bool _disegna = false;
   String? _erroreCaricamento;
   List<String> _errori = const [];
   bool _invio = false;
@@ -126,14 +135,18 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
       _errori = const [];
     });
     try {
-      await SessioneScope.read(context).api.inviaCheck(
+      final esito = await SessioneScope.read(context).api.inviaCheck(
         modulo: modulo,
         risposte: _risposte,
+        chiaveInvio: _chiaveInvio,
+        aziendaId: modulo.imprese.any((i) => i.id == _impresa)
+            ? _impresa
+            : null,
         lat: _lat,
         lon: _lon,
         accuratezza: _accuratezza,
       );
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) Navigator.of(context).pop(esito);
     } on SessioneScadutaException {
       // Handled by the session listener.
     } on ApiException catch (e) {
@@ -208,35 +221,66 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
 
   Widget _form(ModuloCheck modulo) {
     var numero = 0;
-    return ListView(
+    // A column in a scroll view, not a ListView: a ListView rebuilds the
+    // questions that scroll off screen, and what was typed in them (or the
+    // strokes of a signature) would vanish from sight. A check has at most
+    // 150 questions: keeping them all built is cheap.
+    return SingleChildScrollView(
       controller: _scroll,
+      physics: _disegna ? const NeverScrollableScrollPhysics() : null,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      children: [
-        Text(
-          modulo.sede,
-          style: const TextStyle(color: Color(0xFF64748B), fontSize: 15),
-        ),
-        const SizedBox(height: 12),
-        if (_errori.isNotEmpty) ...[
-          BoxMessaggio(
-            testo: _errori.length == 1
-                ? _errori.first
-                : 'Da sistemare prima di inviare:\n${_errori.map((e) => '• $e').join('\n')}',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            modulo.sede,
+            style: const TextStyle(color: Color(0xFF64748B), fontSize: 15),
           ),
           const SizedBox(height: 12),
-        ],
-        for (final s in modulo.sezioni) ...[
-          if (s.titolo != null) ...[
-            const SizedBox(height: 8),
-            Text(s.titolo!, style: Theme.of(context).textTheme.titleLarge),
-            const Divider(thickness: 2, color: Color(0xFF0F172A)),
+          if (modulo.imprese.isNotEmpty) ...[
+            DropdownButtonFormField<int?>(
+              initialValue: _impresa,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Impresa verificata (facoltativa)',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                const DropdownMenuItem<int?>(
+                  value: null,
+                  child: Text('Nessuna in particolare'),
+                ),
+                for (final i in modulo.imprese)
+                  DropdownMenuItem<int?>(
+                    value: i.id,
+                    child: Text(i.nome, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (v) => setState(() => _impresa = v),
+            ),
+            const SizedBox(height: 12),
           ],
-          for (final d in s.domande) ...[
-            _domanda(d, ++numero, modulo),
-            const SizedBox(height: 18),
+          if (_errori.isNotEmpty) ...[
+            BoxMessaggio(
+              testo: _errori.length == 1
+                  ? _errori.first
+                  : 'Da sistemare prima di inviare:\n${_errori.map((e) => '• $e').join('\n')}',
+            ),
+            const SizedBox(height: 12),
+          ],
+          for (final s in modulo.sezioni) ...[
+            if (s.titolo != null) ...[
+              const SizedBox(height: 8),
+              Text(s.titolo!, style: Theme.of(context).textTheme.titleLarge),
+              const Divider(thickness: 2, color: Color(0xFF0F172A)),
+            ],
+            for (final d in s.domande) ...[
+              _domanda(d, ++numero, modulo),
+              const SizedBox(height: 18),
+            ],
           ],
         ],
-      ],
+      ),
     );
   }
 
@@ -295,11 +339,48 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
               minLines: d.righe == 3 ? 3 : 1,
               maxLines: d.righe == 3 ? 6 : 1,
               maxLength: d.righe == 3 ? 2000 : 300,
-              onChanged: (v) => r.risposta = v.trim(),
+              onChanged: (v) => setState(() => r.risposta = v.trim()),
               decoration: const InputDecoration(
                 border: OutlineInputBorder(),
                 counterText: '',
               ),
+            ),
+          if (d.tipo == 'ore')
+            Row(
+              children: [
+                SizedBox(
+                  width: 120,
+                  child: TextField(
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: (v) => setState(() => r.risposta = v.trim()),
+                    decoration: const InputDecoration(
+                      hintText: 'es. 1 o 0,5',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Text('ore'),
+              ],
+            ),
+          if (d.tipo == 'presenze')
+            PresenzeCheck(
+              valore: r.risposta,
+              squadra: modulo.squadra,
+              onCambia: (v) => setState(() => r.risposta = v),
+            ),
+          if (d.tipo == 'firma')
+            FirmaCheck(
+              nome: r.risposta,
+              haFirma: r.foto.isNotEmpty,
+              onNome: (v) => setState(() => r.risposta = v),
+              onFirma: (f) => setState(() {
+                r.foto.clear();
+                if (f != null) r.foto.add(f);
+              }),
+              onDisegna: (v) => setState(() => _disegna = v),
             ),
           if (nota != 'no') ...[
             const SizedBox(height: 8),
@@ -322,6 +403,14 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
           if (foto != 'no') ...[
             const SizedBox(height: 8),
             _fotoRiga(d, r, modulo, foto == 'obbligatoria'),
+            if (d.certifica) ...[
+              const SizedBox(height: 4),
+              const Text(
+                'Le foto di questa domanda si certificano con SecurEvidence '
+                '(data certa e posizione): tieni attiva la posizione del telefono.',
+                style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
+              ),
+            ],
           ],
         ],
       ),
@@ -331,17 +420,29 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
   Widget _scelta(DomandaCheck d, OpzioneCheck o, RispostaDaInviare r) {
     final scelto = r.risposta == o.testo;
     final colore = o.nonConforme ? kErrore : kBrand;
+    // the seriousness of a non-conformity (D-268): A moderate … D very serious
+    final etichetta =
+        o.gravita == null ||
+            RegExp('(^|[^A-Za-z])${o.gravita}([^A-Za-z]|\$)').hasMatch(o.testo)
+        ? o.testo
+        : '${o.testo} · ${o.gravita}';
     return ConstrainedBox(
       constraints: const BoxConstraints(minWidth: 88, minHeight: 48),
       child: scelto
           ? FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: colore),
+              style: FilledButton.styleFrom(
+                backgroundColor: colore,
+                minimumSize: const Size(88, 48),
+              ),
               onPressed: () => setState(() => r.risposta = ''),
-              child: Text(o.testo),
+              child: Text(etichetta),
             )
           : OutlinedButton(
+              style: o.nonConforme
+                  ? OutlinedButton.styleFrom(foregroundColor: kErrore)
+                  : null,
               onPressed: () => setState(() => r.risposta = o.testo),
-              child: Text(o.testo),
+              child: Text(etichetta),
             ),
     );
   }
