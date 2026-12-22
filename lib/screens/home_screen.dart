@@ -150,12 +150,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _confermaLogout() async {
+    // checks waiting to be sent and drafts live only on this phone (D-285,
+    // SC6): logging out deletes them, so it is said first
+    final offline = SessioneScope.read(context).offline;
+    final pezzi = [
+      if (offline.coda.isNotEmpty)
+        offline.coda.length == 1
+            ? '1 check non ancora inviato'
+            : '${offline.coda.length} check non ancora inviati',
+      if (offline.bozze > 0)
+        offline.bozze == 1
+            ? '1 check lasciato a metà'
+            : '${offline.bozze} check lasciati a metà',
+    ];
     final esci = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Esci'),
-        content: const Text(
-          'Vuoi uscire dal tuo account su questo dispositivo?',
+        content: Text(
+          pezzi.isEmpty
+              ? 'Vuoi uscire dal tuo account su questo dispositivo?'
+              : 'Su questo telefono hai ${pezzi.join(' e ')}: uscendo ${offline.coda.length + offline.bozze == 1 ? 'si perde' : 'si perdono'}. Prima di uscire, con la rete, aspetta che partano o finisci i check.',
         ),
         actions: [
           TextButton(

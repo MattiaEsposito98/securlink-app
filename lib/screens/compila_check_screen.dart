@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../check_offline.dart';
 import '../config.dart';
 import '../sessione.dart';
 import '../utils.dart';
@@ -15,15 +17,23 @@ import 'check_widgets.dart';
 /// red with its seriousness, a note and photos that appear when the template
 /// asks for them, signatures, attendance and hours, the verified company and
 /// the position if the phone gives it (optional). The server checks again.
+///
+/// Without network (D-285, SC6) the form comes from the package on the phone
+/// and «Invia» puts the check in the queue; every answer is saved as a draft,
+/// found again after closing the app.
 class CompilaCheckScreen extends StatefulWidget {
   const CompilaCheckScreen({
     super.key,
     required this.pianificazioneId,
     required this.sede,
+    this.bozza,
   });
 
   final int pianificazioneId;
   final String sede;
+
+  /// «Riprendi»: the draft to go on with, on the template version it had.
+  final BozzaCheck? bozza;
 
   @override
   State<CompilaCheckScreen> createState() => _CompilaCheckScreenState();
@@ -34,9 +44,18 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
   final _risposte = <String, RispostaDaInviare>{};
 
   /// One code for this form (D-283), the same at every attempt.
-  final _chiaveInvio = nuovaChiaveInvio();
+  late final String _chiaveInvio =
+      widget.bozza?.chiaveInvio ?? nuovaChiaveInvio();
   ModuloCheck? _modulo;
   int? _impresa;
+
+  /// The form comes from the package: no network when it was opened.
+  bool _dalPacchetto = false;
+
+  /// Sent or queued: the draft is not saved again.
+  bool _chiuso = false;
+  Timer? _timerBozza;
+  late CheckOffline _offline;
 
   /// A finger is on a signature pad: the form stops scrolling meanwhile.
   bool _disegna = false;
@@ -50,12 +69,25 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
   @override
   void initState() {
     super.initState();
-    _carica();
+    _offline = SessioneScope.read(context).offline;
+    final bozza = widget.bozza;
+    if (bozza != null) {
+      _modulo = bozza.modulo;
+      _risposte.addAll(bozza.risposte);
+      _impresa = bozza.aziendaId;
+    } else {
+      _carica();
+    }
     _rilevaPosizione();
   }
 
   @override
   void dispose() {
+    // leaving half-way: the draft is saved now, not lost
+    if (_timerBozza?.isActive ?? false) {
+      _timerBozza!.cancel();
+      _salvaBozza();
+    }
     _scroll.dispose();
     super.dispose();
   }
@@ -65,12 +97,68 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
     try {
       final modulo = await SessioneScope.read(context).api
           .moduloCheck(widget.pianificazioneId);
-      if (mounted) setState(() => _modulo = modulo);
+      if (mounted) {
+        setState(() {
+          _modulo = modulo;
+          _dalPacchetto = false;
+        });
+      }
     } on SessioneScadutaException {
       // Handled by the session listener.
     } on ApiException catch (e) {
-      if (mounted) setState(() => _erroreCaricamento = e.message);
+      // no network: the form from the package (D-285, SC6)
+      final dalPacchetto = e.rete
+          ? _offline.moduloDalPacchetto(widget.pianificazioneId)
+          : null;
+      if (!mounted) return;
+      setState(() {
+        if (dalPacchetto != null && _modulo == null) {
+          _modulo = dalPacchetto;
+          _dalPacchetto = true;
+        } else if (_modulo == null) {
+          _erroreCaricamento = e.rete && !_offline.haPacchetto
+              ? '${e.message}\nPer compilare senza rete apri l\'app almeno una volta con la rete: scarica i check dei prossimi 7 giorni.'
+              : e.message;
+        }
+      });
     }
+  }
+
+  /// An answer changed: redraw and save the draft a moment later.
+  void _cambia(VoidCallback f) {
+    setState(f);
+    _programmaBozza();
+  }
+
+  void _programmaBozza() {
+    if (_chiuso) return;
+    _timerBozza?.cancel();
+    _timerBozza = Timer(const Duration(milliseconds: 500), _salvaBozza);
+  }
+
+  Future<void> _salvaBozza() async {
+    final modulo = _modulo;
+    if (_chiuso || modulo == null) return;
+    if (_date == 0) {
+      await _offline.eliminaBozza(widget.pianificazioneId);
+      return;
+    }
+    await _offline.salvaBozza(
+      BozzaCheck(
+        modulo: modulo,
+        chiaveInvio: _chiaveInvio,
+        risposte: {
+          for (final e in _risposte.entries)
+            e.key: RispostaDaInviare(
+              risposta: e.value.risposta,
+              nota: e.value.nota,
+              foto: [...e.value.foto],
+            ),
+        },
+        aziendaId: _impresa,
+        aggiornataIl: DateTime.now(),
+      ),
+    );
   }
 
   /// The position is optional for the checks: if it is not there, no problem.
@@ -123,7 +211,9 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
         _messaggio('La foto supera i ${modulo.fotoMb} MB.');
         return;
       }
-      if (mounted) setState(() => r.foto.add(file));
+      // kept with the draft at once: the camera's file may vanish
+      final tenuta = await _offline.conservaFoto(widget.pianificazioneId, file);
+      if (mounted) _cambia(() => r.foto.add(tenuta));
     } on Exception {
       _messaggio('Non riesco ad aprire la fotocamera. Controlla il permesso.');
     }
@@ -141,74 +231,163 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
       _invio = true;
       _errori = const [];
     });
+    // the hour of the check is when «Invia» is pressed (D-285, SC5)
+    final il = DateTime.now();
+    final risposte = {
+      for (final e in _risposte.entries)
+        if (_viste(modulo).contains(e.key)) e.key: e.value,
+    };
+    final aziendaId = modulo.imprese.any((i) => i.id == _impresa)
+        ? _impresa
+        : null;
+    final errore = _controllaPrima(modulo);
+    if (errore.isNotEmpty) {
+      setState(() {
+        _errori = errore;
+        _invio = false;
+      });
+      _suInCima();
+      return;
+    }
+    final api = SessioneScope.read(context).api;
     try {
-      final esito = await SessioneScope.read(context).api.inviaCheck(
+      if (await _offline.senzaRete()) {
+        await _accoda(modulo, risposte, aziendaId, il);
+        return;
+      }
+      final esito = await api.inviaCheck(
         modulo: modulo,
-        risposte: {
-          for (final e in _risposte.entries)
-            if (_viste(modulo).contains(e.key)) e.key: e.value,
-        },
+        risposte: risposte,
         chiaveInvio: _chiaveInvio,
-        aziendaId: modulo.imprese.any((i) => i.id == _impresa)
-            ? _impresa
-            : null,
+        aziendaId: aziendaId,
+        compilatoIl: il,
         lat: _lat,
         lon: _lon,
         accuratezza: _accuratezza,
       );
+      _chiuso = true;
+      _timerBozza?.cancel();
+      await _offline.eliminaBozza(widget.pianificazioneId);
       if (mounted) Navigator.of(context).pop(esito);
     } on SessioneScadutaException {
       // Handled by the session listener.
     } on ApiException catch (e) {
       if (!mounted) return;
+      // the network dropped: the check waits on the phone (D-285, SC6)
+      if (e.rete) {
+        await _accoda(modulo, risposte, aziendaId, il);
+        return;
+      }
       setState(
         () => _errori = e.dettagli.isNotEmpty ? e.dettagli : [e.message],
       );
       // The template changed meanwhile: reload it (the answers stay).
       if (e.message.contains('ricarica')) _carica();
-      if (_scroll.hasClients) {
-        _scroll.animateTo(
-          0,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-        );
-      }
+      _suInCima();
     } finally {
       if (mounted) setState(() => _invio = false);
     }
   }
 
-  Future<bool> _conferma() async {
-    if (_date == 0) return true;
-    final esci = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Uscire dal check?'),
-        content: const Text('Le risposte date finora andranno perse.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Continua a compilare'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Esci'),
-          ),
-        ],
-      ),
+  void _suInCima() {
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  Future<void> _accoda(
+    ModuloCheck modulo,
+    Map<String, RispostaDaInviare> risposte,
+    int? aziendaId,
+    DateTime il,
+  ) async {
+    await _offline.accoda(
+      modulo: modulo,
+      risposte: risposte,
+      chiaveInvio: _chiaveInvio,
+      compilatoIl: il,
+      aziendaId: aziendaId,
+      lat: _lat,
+      lon: _lon,
+      accuratezza: _accuratezza,
     );
-    return esci == true;
+    _chiuso = true;
+    _timerBozza?.cancel();
+    await _offline.eliminaBozza(widget.pianificazioneId);
+    if (mounted) {
+      Navigator.of(context).pop(
+        EsitoInvioCheck(
+          messaggio: 'Senza rete: il check è salvato nel telefono e partirà da solo quando torna la rete.',
+          inCoda: true,
+        ),
+      );
+    }
+  }
+
+  /// Without network the server cannot say what is missing: the same rules
+  /// as `Compilazione::controlla` for what can be checked here (an answer to
+  /// the required questions, the note and the photo of a non-conformity, a
+  /// signature with its name). The server checks again on arrival.
+  List<String> _controllaPrima(ModuloCheck modulo) {
+    final viste = _viste(modulo);
+    final errori = <String>[];
+    var n = 0;
+    for (final s in modulo.sezioni) {
+      for (final d in s.domande) {
+        n++;
+        if (!viste.contains(d.chiave)) continue;
+        final r = _risposte[d.chiave] ?? RispostaDaInviare();
+        final dove = 'Domanda $n';
+        final nc = _nonConforme(d);
+        switch (d.tipo) {
+          case 'scelta':
+            if (r.risposta.isEmpty && d.obbligatoria) {
+              errori.add('$dove: scegli una risposta.');
+            }
+            if (DomandaCheck.serve(d.nota, nc) == 'obbligatoria' &&
+                r.nota.trim().isEmpty) {
+              errori.add(
+                nc
+                    ? '$dove: risposta non conforme, scrivi una nota.'
+                    : '$dove: scrivi una nota.',
+              );
+            }
+            if (DomandaCheck.serve(d.foto, nc) == 'obbligatoria' &&
+                r.foto.isEmpty) {
+              errori.add(
+                nc
+                    ? '$dove: risposta non conforme, aggiungi una foto.'
+                    : '$dove: aggiungi una foto.',
+              );
+            }
+          case 'foto':
+            if (d.obbligatoria && r.foto.isEmpty) {
+              errori.add('$dove: aggiungi una foto.');
+            }
+          case 'firma':
+            if (d.obbligatoria && (r.risposta.isEmpty || r.foto.isEmpty)) {
+              errori.add('$dove: scrivi il nome e fai firmare.');
+            }
+          default:
+            if (d.obbligatoria && r.risposta.trim().isEmpty) {
+              errori.add('$dove: rispondi alla domanda.');
+            }
+        }
+      }
+    }
+    return errori;
   }
 
   @override
   Widget build(BuildContext context) {
     final modulo = _modulo;
+    // leaving half-way keeps the draft (saved in dispose): no question
     return PopScope(
-      canPop: _date == 0 || _invio,
-      onPopInvokedWithResult: (esce, _) async {
-        if (esce) return;
-        if (await _conferma() && context.mounted) Navigator.of(context).pop();
-      },
+      canPop: !_invio,
       child: Scaffold(
         appBar: AppBar(title: Text(modulo?.modello ?? widget.sede)),
         body: modulo == null
@@ -255,6 +434,20 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
             style: const TextStyle(color: Color(0xFF64748B), fontSize: 15),
           ),
           const SizedBox(height: 12),
+          if (_dalPacchetto) ...[
+            const BoxMessaggio(
+              tipo: TipoMessaggio.info,
+              testo: 'Sei senza rete: compili dal pacchetto salvato nel telefono. Quando premi «Invia» il check resta nel telefono e parte da solo quando torna la rete.',
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (widget.bozza != null && _date > 0) ...[
+            Text(
+              'Riprendi da dove eri rimasto: le risposte sono quelle salvate alle ${_ora(widget.bozza!.aggiornataIl)}.',
+              style: const TextStyle(color: Color(0xFF64748B)),
+            ),
+            const SizedBox(height: 12),
+          ],
           if (modulo.imprese.isNotEmpty) ...[
             DropdownButtonFormField<int?>(
               initialValue: _impresa,
@@ -274,7 +467,7 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
                     child: Text(i.nome, overflow: TextOverflow.ellipsis),
                   ),
               ],
-              onChanged: (v) => setState(() => _impresa = v),
+              onChanged: (v) => _cambia(() => _impresa = v),
             ),
             const SizedBox(height: 12),
           ],
@@ -355,11 +548,12 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
               children: [for (final o in d.opzioni) _scelta(d, o, r)],
             ),
           if (d.tipo == 'testo')
-            TextField(
+            TextFormField(
+              initialValue: r.risposta,
               minLines: d.righe == 3 ? 3 : 1,
               maxLines: d.righe == 3 ? 6 : 1,
               maxLength: d.righe == 3 ? 2000 : 300,
-              onChanged: (v) => setState(() => r.risposta = v.trim()),
+              onChanged: (v) => _cambia(() => r.risposta = v.trim()),
               decoration: const InputDecoration(
                 border: OutlineInputBorder(),
                 counterText: '',
@@ -370,11 +564,12 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
               children: [
                 SizedBox(
                   width: 120,
-                  child: TextField(
+                  child: TextFormField(
+                    initialValue: r.risposta,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    onChanged: (v) => setState(() => r.risposta = v.trim()),
+                    onChanged: (v) => _cambia(() => r.risposta = v.trim()),
                     decoration: const InputDecoration(
                       hintText: 'es. 1 o 0,5',
                       border: OutlineInputBorder(),
@@ -389,26 +584,36 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
             PresenzeCheck(
               valore: r.risposta,
               squadra: modulo.squadra,
-              onCambia: (v) => setState(() => r.risposta = v),
+              onCambia: (v) => _cambia(() => r.risposta = v),
             ),
           if (d.tipo == 'firma')
             FirmaCheck(
               nome: r.risposta,
               haFirma: r.foto.isNotEmpty,
-              onNome: (v) => setState(() => r.risposta = v),
-              onFirma: (f) => setState(() {
-                r.foto.clear();
-                if (f != null) r.foto.add(f);
-              }),
+              onNome: (v) => _cambia(() => r.risposta = v),
+              onFirma: (f) async {
+                final tenuta = f == null
+                    ? null
+                    : await _offline.conservaFoto(widget.pianificazioneId, f);
+                if (!mounted) return;
+                _cambia(() {
+                  r.foto.clear();
+                  if (tenuta != null) r.foto.add(tenuta);
+                });
+              },
               onDisegna: (v) => setState(() => _disegna = v),
             ),
           if (nota != 'no') ...[
             const SizedBox(height: 8),
-            TextField(
+            TextFormField(
+              initialValue: r.nota,
               minLines: 2,
               maxLines: 5,
               maxLength: 2000,
-              onChanged: (v) => r.nota = v,
+              onChanged: (v) {
+                r.nota = v;
+                _programmaBozza();
+              },
               decoration: InputDecoration(
                 hintText: nota == 'obbligatoria'
                     ? (nc
@@ -454,14 +659,14 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
                 backgroundColor: colore,
                 minimumSize: const Size(88, 48),
               ),
-              onPressed: () => setState(() => r.risposta = ''),
+              onPressed: () => _cambia(() => r.risposta = ''),
               child: Text(etichetta),
             )
           : OutlinedButton(
               style: o.nonConforme
                   ? OutlinedButton.styleFrom(foregroundColor: kErrore)
                   : null,
-              onPressed: () => setState(() => r.risposta = o.testo),
+              onPressed: () => _cambia(() => r.risposta = o.testo),
               child: Text(etichetta),
             ),
     );
@@ -490,7 +695,7 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
                 top: -8,
                 right: -8,
                 child: InkWell(
-                  onTap: () => setState(() => r.foto.remove(f)),
+                  onTap: () => _cambia(() => r.foto.remove(f)),
                   child: const CircleAvatar(
                     radius: 11,
                     backgroundColor: Colors.white,
@@ -553,3 +758,6 @@ class _CompilaCheckScreenState extends State<CompilaCheckScreen> {
     );
   }
 }
+
+String _ora(DateTime d) =>
+    '${d.hour.toString().padLeft(2, '0')}.${d.minute.toString().padLeft(2, '0')}';

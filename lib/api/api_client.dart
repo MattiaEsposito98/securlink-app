@@ -11,8 +11,13 @@ import '../config.dart';
 import 'models.dart';
 
 class ApiException implements Exception {
-  ApiException(this.message, {this.dettagli = const []});
+  ApiException(this.message, {this.dettagli = const [], this.rete = false});
   final String message;
+
+  /// The request did not reach the server or the server could not answer
+  /// (no network, timeout, 5xx, too many requests): worth trying again later.
+  /// A check waiting in the queue stays there (D-285, SC6).
+  final bool rete;
 
   /// Every validation message, when the server sent several (e.g. one per
   /// question of a check). `message` is the first one.
@@ -319,6 +324,7 @@ class SecurlinkApi {
     required Map<String, RispostaDaInviare> risposte,
     required String chiaveInvio,
     int? aziendaId,
+    DateTime? compilatoIl,
     double? lat,
     double? lon,
     double? accuratezza,
@@ -334,6 +340,11 @@ class SecurlinkApi {
             ..fields['chiave_invio'] = chiaveInvio;
       if (modulo.impronta != null) req.fields['impronta'] = modulo.impronta!;
       if (aziendaId != null) req.fields['azienda_id'] = '$aziendaId';
+      // the time on the phone (D-285, SC5): a check filled without network
+      // keeps the hour it was done, not the hour it arrives
+      if (compilatoIl != null) {
+        req.fields['compilato_il'] = compilatoIl.toUtc().toIso8601String();
+      }
       if (lat != null && lon != null) {
         req.fields['gps_lat'] = '$lat';
         req.fields['gps_lon'] = '$lon';
@@ -360,6 +371,11 @@ class SecurlinkApi {
       avvisi: [for (final a in json['avvisi'] as List? ?? const []) '$a'],
     );
   }
+
+  /// Everything to fill the checks without network for 7 days (D-285, SC5):
+  /// the raw `data` of `GET preposto/check/pacchetto`, saved as it is.
+  Future<Map<String, dynamic>> pacchettoCheck() async =>
+      _dati(await _getJson('$_base/check/pacchetto'));
 
   Future<List<CheckInviato>> storicoCheck() async {
     final json = await _getJson('$_base/check/storico');
@@ -565,11 +581,15 @@ class SecurlinkApi {
     } on SocketException {
       throw ApiException(
         'Nessuna connessione a Internet. Controlla la rete e riprova.',
+        rete: true,
       );
     } on TimeoutException {
-      throw ApiException('Il server non risponde. Riprova tra poco.');
+      throw ApiException(
+        'Il server non risponde. Riprova tra poco.',
+        rete: true,
+      );
     } on http.ClientException {
-      throw ApiException('Connessione interrotta. Riprova.');
+      throw ApiException('Connessione interrotta. Riprova.', rete: true);
     }
   }
 
@@ -593,7 +613,11 @@ class SecurlinkApi {
     if (res.statusCode >= 500) {
       throw ApiException(
         'Errore interno del server (${res.statusCode}). Riprova tra poco; se si ripete contatta Securlav.',
+        rete: true,
       );
+    }
+    if (res.statusCode == 429) {
+      throw ApiException('Troppe richieste: riprova tra poco.', rete: true);
     }
     final json = _decodifica(res);
     throw ApiException(

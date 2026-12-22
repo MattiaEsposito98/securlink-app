@@ -65,7 +65,7 @@ class _CheckDettaglioScreenState extends State<CheckDettaglioScreen> {
               children: [
                 Text(r.sede, style: Theme.of(context).textTheme.titleLarge),
                 Text(
-                  'Inviato il ${dataBreve(r.compilatoIl)}. '
+                  '${r.arrivatoDopo ? 'Compilato il ${dataBreve(r.compilatoIl)} senza rete, arrivato il ${dataBreve(r.ricevutoIl!)}. ' : 'Inviato il ${dataBreve(r.compilatoIl)}. '}'
                   '${r.nonConformita > 0 ? '${r.nonConformita} non conformità.' : 'Tutto conforme.'}'
                   '${r.frasePunteggio.isEmpty ? '' : '\n${r.frasePunteggio}'}'
                   '${r.impresa != null ? '\nImpresa verificata: ${r.impresa}' : ''}',

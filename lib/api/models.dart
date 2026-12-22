@@ -476,6 +476,7 @@ class ModuloCheck {
     required this.fotoPerDomanda,
     this.imprese = const [],
     this.squadra = const [],
+    this.json = const {},
   });
 
   factory ModuloCheck.fromJson(Map<String, dynamic> json) {
@@ -502,8 +503,13 @@ class ModuloCheck {
         for (final l in json['squadra'] as List? ?? const [])
           PresenteCheck.fromJson(l as Map<String, dynamic>),
       ],
+      json: json,
     );
   }
+
+  /// The JSON it was made from: a draft and a queued check keep it, so they
+  /// stay on the template version they had (D-285, SC6).
+  final Map<String, dynamic> json;
 
   final int pianificazioneId;
   final String sede;
@@ -580,10 +586,18 @@ class PresenteCheck {
 /// What the server says after a check is sent: the message and the photos it
 /// could not certify (D-281; the check is saved anyway).
 class EsitoInvioCheck {
-  EsitoInvioCheck({required this.messaggio, this.avvisi = const []});
+  EsitoInvioCheck({
+    required this.messaggio,
+    this.avvisi = const [],
+    this.inCoda = false,
+  });
 
   final String messaggio;
   final List<String> avvisi;
+
+  /// No network: the check is saved on the phone and leaves by itself when
+  /// the network is back (D-285, SC6).
+  final bool inCoda;
 }
 
 /// A sent check in the history: `GET /preposto/check/storico`.
@@ -598,6 +612,7 @@ class CheckInviato {
     this.impresa,
     this.punteggio,
     this.superato,
+    this.ricevutoIl,
   });
 
   factory CheckInviato.fromJson(Map<String, dynamic> json) => CheckInviato(
@@ -611,10 +626,22 @@ class CheckInviato {
     impresa: json['impresa'] as String?,
     punteggio: json['punteggio'] as int?,
     superato: json['superato'] as bool?,
+    ricevutoIl: json['ricevuto_il'] as String?,
   );
 
   final int id;
   final String compilatoIl;
+
+  /// When it reached the server (D-285, SC5); empty for older checks.
+  final String? ricevutoIl;
+
+  /// Filled without network and arrived at least 15 minutes later.
+  bool get arrivatoDopo {
+    final a = DateTime.tryParse(ricevutoIl ?? '');
+    final c = DateTime.tryParse(compilatoIl);
+    return a != null && c != null && a.difference(c).inMinutes.abs() >= 15;
+  }
+
   final String sede;
   final String modello;
   final int domande;
