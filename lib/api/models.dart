@@ -863,3 +863,59 @@ class NearMissDaInviare {
   final String origineAltro;
   final List<File> foto;
 }
+
+/// A non-conformity assigned to the preposto (D-285, SC4): he sees it in the
+/// «Check» tab and resolves it with text and photos, as on the site.
+class NcAssegnata {
+  NcAssegnata({
+    required this.id,
+    required this.numero,
+    required this.domanda,
+    required this.sede,
+    required this.stato,
+    required this.statoRegistro,
+    this.risposta,
+    this.nota,
+    this.gravita,
+    this.termine,
+    this.risoltaIl,
+    this.risoluzione,
+    this.foto = const [],
+  });
+
+  factory NcAssegnata.fromJson(Map<String, dynamic> json) => NcAssegnata(
+    id: json['id'] as int,
+    numero: json['numero'] as String? ?? '',
+    domanda: json['domanda'] as String? ?? '',
+    sede: (json['sede'] as Map<String, dynamic>?)?['nome'] as String? ?? '',
+    stato: json['stato'] as String? ?? 'aperta',
+    statoRegistro: json['stato_registro'] as String? ?? 'aperta',
+    risposta: json['risposta'] as String?,
+    nota: json['nota'] as String?,
+    gravita: json['gravita'] as String?,
+    termine: json['termine'] as String?,
+    risoltaIl: json['risolta_il'] as String?,
+    risoluzione: json['risoluzione'] as String?,
+    foto: [for (final f in json['foto'] as List? ?? const []) f as int],
+  );
+
+  final int id;
+  final String numero;
+  final String domanda;
+  final String sede;
+  final String stato;
+
+  /// aperta · scaduta (past the deadline) · risolta · chiusa
+  final String statoRegistro;
+  final String? risposta;
+  final String? nota;
+  final String? gravita;
+  final String? termine;
+  final String? risoltaIl;
+  final String? risoluzione;
+
+  /// the photos of the check answer that opened it
+  final List<int> foto;
+
+  bool get scaduta => statoRegistro == 'scaduta';
+}

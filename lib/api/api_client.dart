@@ -388,6 +388,67 @@ class SecurlinkApi {
     return file.writeAsBytes(res.bodyBytes, flush: true);
   }
 
+  /// The non-conformities assigned to the preposto (D-285, SC4): to fix,
+  /// by deadline, and the last ones he resolved.
+  Future<({List<NcAssegnata> daSistemare, List<NcAssegnata> risolte})>
+  ncAssegnate() async {
+    final dati = _dati(await _getJson('$_base/check/nc'));
+    List<NcAssegnata> elenco(String chiave) => [
+      for (final n in dati[chiave] as List? ?? const [])
+        NcAssegnata.fromJson(n as Map<String, dynamic>),
+    ];
+    return (daSistemare: elenco('da_sistemare'), risolte: elenco('risolte'));
+  }
+
+  /// Resolves an assigned non-conformity: what was done and up to 3 photos,
+  /// certified with SecurEvidence when asked (then the position is needed).
+  Future<EsitoInvioCheck> risolviNc({
+    required int id,
+    required String risoluzione,
+    List<File> foto = const [],
+    bool certifica = false,
+    double? lat,
+    double? lon,
+    double? accuratezza,
+  }) async {
+    final res = await _autenticata((headers) async {
+      final req =
+          http.MultipartRequest('POST', _uri('$_base/check/nc/$id/risolvi'))
+            ..headers.addAll(headers)
+            ..fields['risoluzione'] = risoluzione;
+      if (certifica && lat != null && lon != null) {
+        req.fields['certifica'] = '1';
+        req.fields['gps_lat'] = '$lat';
+        req.fields['gps_lon'] = '$lon';
+        if (accuratezza != null) req.fields['gps_accuratezza'] = '$accuratezza';
+      }
+      for (final f in foto) {
+        req.files.add(await http.MultipartFile.fromPath('foto[]', f.path));
+      }
+      return http.Response.fromStream(await _http.send(req));
+    }, timeout: _timeoutLungo);
+    final json = _jsonOk(res);
+    return EsitoInvioCheck(
+      messaggio: json['message'] as String? ?? 'Non conformità risolta.',
+      avvisi: [for (final a in json['avvisi'] as List? ?? const []) '$a'],
+    );
+  }
+
+  /// A photo of the check that opened an assigned non-conformity, cached.
+  Future<File> fotoNc(int id) async {
+    final dir = await getApplicationCacheDirectory();
+    final file = File('${dir.path}/nc/$id.jpg');
+    if (await file.exists()) return file;
+    final res = await _autenticata(
+      (headers) =>
+          _http.get(_uri('$_base/check/nc/foto/$id'), headers: headers),
+      timeout: _timeoutLungo,
+    );
+    _verificaOk(res);
+    await file.parent.create(recursive: true);
+    return file.writeAsBytes(res.bodyBytes, flush: true);
+  }
+
   // -------------------------------------------------------------- SecurMiss
 
   /// The near-miss form (D-207): the preposto's sites, the causes, the choices

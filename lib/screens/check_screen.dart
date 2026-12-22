@@ -7,6 +7,7 @@ import '../sessione.dart';
 import '../widgets.dart';
 import 'check_dettaglio_screen.dart';
 import 'compila_check_screen.dart';
+import 'risolvi_nc_screen.dart';
 
 /// «Check» tab (SecurGest, D-204): the checks of the preposto's sites, to do
 /// first, and the last ones sent. Shown only when the family has the plugin.
@@ -20,6 +21,8 @@ class CheckTab extends StatefulWidget {
 class _CheckTabState extends State<CheckTab> {
   List<CheckDelGiorno>? _check;
   List<CheckInviato> _storico = const [];
+  // the non-conformities assigned to him (D-285, SC4), at the top
+  List<NcAssegnata> _nc = const [];
   String? _errore;
   bool _caricando = true;
 
@@ -36,11 +39,22 @@ class _CheckTabState extends State<CheckTab> {
     });
     final api = SessioneScope.read(context).api;
     try {
-      final risultati = await Future.wait([api.check(), api.storicoCheck()]);
+      final risultati = await Future.wait([
+        api.check(),
+        api.storicoCheck(),
+        api.ncAssegnate(),
+      ]);
       if (!mounted) return;
       setState(() {
         _check = risultati[0] as List<CheckDelGiorno>;
         _storico = risultati[1] as List<CheckInviato>;
+        _nc =
+            (risultati[2]
+                    as ({
+                      List<NcAssegnata> daSistemare,
+                      List<NcAssegnata> risolte,
+                    }))
+                .daSistemare;
       });
     } on SessioneScadutaException {
       // Handled by the session listener.
@@ -63,6 +77,24 @@ class _CheckTabState extends State<CheckTab> {
     if (esito != null && mounted) {
       // the photos SecurEvidence could not certify (D-281): the check is
       // saved anyway, the preposto reads why
+      final testo = [esito.messaggio, ...esito.avvisi].join('\n');
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(testo),
+            duration: Duration(seconds: esito.avvisi.isEmpty ? 4 : 10),
+          ),
+        );
+      _carica();
+    }
+  }
+
+  Future<void> _risolvi(NcAssegnata nc) async {
+    final esito = await Navigator.of(context).push<EsitoInvioCheck>(
+      MaterialPageRoute(builder: (_) => RisolviNcScreen(nc: nc)),
+    );
+    if (esito != null && mounted) {
       final testo = [esito.messaggio, ...esito.avvisi].join('\n');
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -102,6 +134,25 @@ class _CheckTabState extends State<CheckTab> {
           if (_errore != null) ...[
             BoxMessaggio(testo: _errore!),
             const SizedBox(height: 12),
+          ],
+          if (_nc.isNotEmpty) ...[
+            Text(
+              _nc.length == 1
+                  ? '1 non conformità da sistemare'
+                  : '${_nc.length} non conformità da sistemare',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Te le hanno assegnate: scrivi cosa hai fatto e aggiungi le foto.',
+              style: TextStyle(color: Color(0xFF64748B)),
+            ),
+            const SizedBox(height: 12),
+            for (final n in _nc) ...[
+              _SchedaNc(nc: n, onRisolvi: () => _risolvi(n)),
+              const SizedBox(height: 10),
+            ],
+            const SizedBox(height: 14),
           ],
           Text(
             check.isEmpty
@@ -253,6 +304,86 @@ class _SchedaCheck extends StatelessWidget {
                       onPressed: onCompila,
                       child: const Text('Compila di nuovo'),
                     ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SchedaNc extends StatelessWidget {
+  const _SchedaNc({required this.nc, required this.onRisolvi});
+
+  final NcAssegnata nc;
+  final VoidCallback onRisolvi;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: kErrore),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.warning_amber_rounded, color: kErrore),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${nc.numero}${nc.gravita != null ? ', gravità ${nc.gravita}' : ''} · ${nc.sede}',
+                        style: const TextStyle(color: Color(0xFF64748B)),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        nc.domanda,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                        ),
+                      ),
+                      Text(
+                        'Risposta: ${nc.risposta ?? '—'}${nc.nota != null ? '. Nota: ${nc.nota}' : ''}',
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        terminaNc(nc),
+                        style: TextStyle(
+                          color: nc.scaduta ? kErrore : kArancio,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (nc.foto.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [for (final id in nc.foto) FotoNc(id: id)],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.icon(
+                onPressed: onRisolvi,
+                icon: const Icon(Icons.check_circle_outline),
+                label: const Text('Risolvi'),
+              ),
             ),
           ],
         ),
